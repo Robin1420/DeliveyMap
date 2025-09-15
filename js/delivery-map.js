@@ -205,14 +205,25 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Actualizar campos del formulario
     function updateFormFields(lat, lng, address) {
-        document.getElementById('delivery_latitude').value = lat;
-        document.getElementById('delivery_longitude').value = lng;
-        document.getElementById('delivery_full_address').value = address;
+        const latField = document.getElementById('delivery_latitude');
+        const lngField = document.getElementById('delivery_longitude');
+        const addressField = document.getElementById('delivery_full_address');
+        
+        if (latField) latField.value = lat;
+        if (lngField) lngField.value = lng;
+        if (addressField) addressField.value = address;
+        
+        // Log para debugging
+        console.log('DeliveyMap: Actualizando campos - Lat:', lat, 'Lng:', lng, 'Address:', address);
+        console.log('DeliveyMap: Campos encontrados - Lat field:', !!latField, 'Lng field:', !!lngField, 'Address field:', !!addressField);
         
         // Actualizar el campo billing_address_1 de WooCommerce
         const billingAddressField = document.getElementById('billing_address_1');
         if (billingAddressField) {
             billingAddressField.value = address;
+            console.log('DeliveyMap: Campo billing_address_1 actualizado con:', address);
+        } else {
+            console.warn('DeliveyMap: No se encontró el campo billing_address_1');
         }
     }
 
@@ -317,6 +328,8 @@ document.addEventListener('DOMContentLoaded', function() {
         const lng = document.getElementById('delivery_longitude').value;
         const address = document.getElementById('delivery_full_address').value;
         
+        console.log('DeliveyMap: Confirmando ubicación - Lat:', lat, 'Lng:', lng, 'Address:', address);
+        
         if (lat && lng && address) {
             // Actualizar el campo billing_address_1 de WooCommerce
             const billingAddressField = document.getElementById('billing_address_1');
@@ -332,12 +345,19 @@ document.addEventListener('DOMContentLoaded', function() {
                 }, 2000);
             }
             
+            // Verificar que los campos ocultos estén presentes y tengan valores
+            console.log('DeliveyMap: Verificando campos ocultos:');
+            console.log('- delivery_latitude:', document.getElementById('delivery_latitude')?.value);
+            console.log('- delivery_longitude:', document.getElementById('delivery_longitude')?.value);
+            console.log('- delivery_full_address:', document.getElementById('delivery_full_address')?.value);
+            
             if (typeof showMobileNotification === 'function') {
                 showMobileNotification('Ubicación confirmada y guardada en la dirección de facturación');
             } else {
                 alert('Ubicación confirmada y guardada en la dirección de facturación');
             }
         } else {
+            console.warn('DeliveyMap: Faltan datos para confirmar ubicación');
             if (typeof showMobileNotification === 'function') {
                 showMobileNotification('Por favor, selecciona una ubicación en el mapa primero');
             } else {

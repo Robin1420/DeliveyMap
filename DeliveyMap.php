@@ -18,6 +18,8 @@ class DeliveryMapCheckout {
         add_action('wp_enqueue_scripts', array($this, 'enqueue_scripts'));
         add_action('woocommerce_after_checkout_billing_form', array($this, 'add_map_section'));
         add_action('woocommerce_checkout_update_order_meta', array($this, 'save_delivery_location'));
+        add_action('woocommerce_checkout_process', array($this, 'validate_delivery_location'));
+        add_action('woocommerce_checkout_order_processed', array($this, 'save_delivery_location_processed'));
         add_action('wp_ajax_get_current_location', array($this, 'get_current_location'));
         add_action('wp_ajax_nopriv_get_current_location', array($this, 'get_current_location'));
         add_action('wp_ajax_search_address', array($this, 'search_address'));
@@ -259,18 +261,43 @@ class DeliveryMapCheckout {
     }
 
     public function save_delivery_location($order_id) {
+        // Verificar que tenemos los datos necesarios
         if (!empty($_POST['delivery_latitude']) && !empty($_POST['delivery_longitude'])) {
-            // Guardar coordenadas con las claves exactas solicitadas
-            update_post_meta($order_id, '_billing_cordenada_latitud', sanitize_text_field($_POST['delivery_latitude']));
-            update_post_meta($order_id, '_billing_cordenada_longitud', sanitize_text_field($_POST['delivery_longitude']));
+            $lat = sanitize_text_field($_POST['delivery_latitude']);
+            $lng = sanitize_text_field($_POST['delivery_longitude']);
+            $address = !empty($_POST['delivery_full_address']) ? sanitize_text_field($_POST['delivery_full_address']) : '';
             
-            // Guardar dirección completa si está disponible
-            if (!empty($_POST['delivery_full_address'])) {
-                update_post_meta($order_id, '_billing_direccion_mapa', sanitize_text_field($_POST['delivery_full_address']));
+            // Obtener el objeto WC_Order
+            $order = wc_get_order($order_id);
+            
+            if ($order) {
+                // Usar add_meta_data() - API oficial de WooCommerce
+                $order->add_meta_data('_billing_cordenada_latitud', $lat, true);
+                $order->add_meta_data('_billing_cordenada_longitud', $lng, true);
+                
+                // Guardar dirección completa si está disponible
+                if (!empty($address)) {
+                    $order->add_meta_data('_billing_direccion_mapa', $address, true);
+                }
+                
+                // Guardar la orden para persistir los metadatos
+                $order->save();
+                
+                // Log para debugging
+                error_log('DeliveyMap: Coordenadas guardadas usando add_meta_data() - Order ID: ' . $order_id . ', Lat: ' . $lat . ', Lng: ' . $lng . ', Address: ' . $address);
+                
+                // Verificar que se guardaron correctamente
+                $saved_lat = $order->get_meta('_billing_cordenada_latitud');
+                $saved_lng = $order->get_meta('_billing_cordenada_longitud');
+                $saved_address = $order->get_meta('_billing_direccion_mapa');
+                
+                error_log('DeliveyMap: Verificación - Lat guardada: ' . $saved_lat . ', Lng guardada: ' . $saved_lng . ', Address guardada: ' . $saved_address);
+            } else {
+                error_log('DeliveyMap: Error - No se pudo obtener el objeto WC_Order para ID: ' . $order_id);
             }
-            
-            // Log para debugging (opcional)
-            error_log('DeliveyMap: Coordenadas guardadas - Lat: ' . $_POST['delivery_latitude'] . ', Lng: ' . $_POST['delivery_longitude']);
+        } else {
+            error_log('DeliveyMap: No se encontraron datos de coordenadas en $_POST');
+            error_log('DeliveyMap: $_POST keys: ' . print_r(array_keys($_POST), true));
         }
     }
 
@@ -363,6 +390,71 @@ class DeliveryMapCheckout {
         }
         
         wp_send_json_success($data);
+    }
+
+    // Validar datos de ubicación antes del procesamiento
+    public function validate_delivery_location() {
+        if (!empty($_POST['delivery_latitude']) && !empty($_POST['delivery_longitude'])) {
+            $lat = floatval($_POST['delivery_latitude']);
+            $lng = floatval($_POST['delivery_longitude']);
+            
+            // Validar que las coordenadas sean válidas
+            if ($lat < -90 || $lat > 90 || $lng < -180 || $lng > 180) {
+                wc_add_notice('Las coordenadas de ubicación no son válidas.', 'error');
+            }
+            
+            error_log('DeliveyMap: Validando ubicación - Lat: ' . $lat . ', Lng: ' . $lng);
+        }
+    }
+
+    // Función adicional para guardar datos después del procesamiento
+    public function save_delivery_location_processed($order_id) {
+        // Esta función se ejecuta después de que la orden ha sido procesada
+        if (!empty($_POST['delivery_latitude']) && !empty($_POST['delivery_longitude'])) {
+            $lat = sanitize_text_field($_POST['delivery_latitude']);
+            $lng = sanitize_text_field($_POST['delivery_longitude']);
+            $address = !empty($_POST['delivery_full_address']) ? sanitize_text_field($_POST['delivery_full_address']) : '';
+            
+            // Obtener el objeto WC_Order
+            $order = wc_get_order($order_id);
+            
+            if ($order) {
+                // Verificar si ya existen los metadatos para evitar duplicados
+                $existing_lat = $order->get_meta('_billing_cordenada_latitud');
+                $existing_lng = $order->get_meta('_billing_cordenada_longitud');
+                
+                if (empty($existing_lat) || empty($existing_lng)) {
+                    // Usar add_meta_data() - API oficial de WooCommerce
+                    $order->add_meta_data('_billing_cordenada_latitud', $lat, true);
+                    $order->add_meta_data('_billing_cordenada_longitud', $lng, true);
+                    
+                    // Guardar dirección completa si está disponible
+                    if (!empty($address)) {
+                        $order->add_meta_data('_billing_direccion_mapa', $address, true);
+                    }
+                    
+                    // Guardar la orden para persistir los metadatos
+                    $order->save();
+                    
+                    // Log para debugging
+                    error_log('DeliveyMap: Datos guardados en save_delivery_location_processed usando add_meta_data() - Order ID: ' . $order_id . ', Lat: ' . $lat . ', Lng: ' . $lng . ', Address: ' . $address);
+                } else {
+                    error_log('DeliveyMap: Metadatos ya existen, omitiendo guardado duplicado - Order ID: ' . $order_id);
+                }
+                
+                // Verificar que se guardaron correctamente
+                $saved_lat = $order->get_meta('_billing_cordenada_latitud');
+                $saved_lng = $order->get_meta('_billing_cordenada_longitud');
+                $saved_address = $order->get_meta('_billing_direccion_mapa');
+                
+                error_log('DeliveyMap: Verificación final - Lat guardada: ' . $saved_lat . ', Lng guardada: ' . $saved_lng . ', Address guardada: ' . $saved_address);
+            } else {
+                error_log('DeliveyMap: Error - No se pudo obtener el objeto WC_Order para ID: ' . $order_id);
+            }
+        } else {
+            error_log('DeliveyMap: No se encontraron datos de coordenadas en save_delivery_location_processed');
+            error_log('DeliveyMap: $_POST keys disponibles: ' . print_r(array_keys($_POST), true));
+        }
     }
 
     public function add_sync_script() {
